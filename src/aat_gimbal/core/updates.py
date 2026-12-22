@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 AAT All About Tech
-"""Checks GitHub Releases for a newer version. Never downloads anything."""
+"""Checks GitHub Releases for a newer version."""
 from __future__ import annotations
 
 import json
@@ -11,13 +11,19 @@ import urllib.request
 from dataclasses import dataclass
 from typing import Callable
 
+from .updater import asset_name
+
 
 @dataclass(frozen=True)
 class UpdateResult:
-    status: str  # newer, current, none, unconfigured or error
+    status: str  # newer, preparing, current, none, unconfigured or error
     message: str
     version: str = ""
     url: str = ""
+    # The file for this computer; empty if the app cannot install it by itself
+    asset_url: str = ""
+    asset_size: int = 0
+    asset_sha256: str = ""
 
 
 def parse_version(text: str) -> tuple[int, ...]:
@@ -40,7 +46,8 @@ def _fetch(url: str) -> dict:
         return json.load(response)
 
 
-def check_for_update(current: str, repository: str, fetch: Callable[[str], dict] = _fetch) -> UpdateResult:
+def check_for_update(current: str, repository: str, fetch: Callable[[str], dict] = _fetch,
+                     wanted: str | None = None) -> UpdateResult:
     if repository.startswith("OWNER/"):
         return UpdateResult("unconfigured", "This is a local build, so it has no release page to check.")
     try:
@@ -60,4 +67,17 @@ def check_for_update(current: str, repository: str, fetch: Callable[[str], dict]
     url = str(release.get("html_url", ""))
     if not url.startswith("https://github.com/"):
         url = f"https://github.com/{repository}/releases/latest"
-    return UpdateResult("newer", f"Version {tag} is available. You have {current}.", tag, url)
+    message = f"Version {tag} is available. You have {current}."
+    wanted = asset_name() if wanted is None else wanted
+    if not wanted:
+        return UpdateResult("newer", message, tag, url)
+    asset = next((a for a in release.get("assets") or [] if a.get("name") == wanted), None)
+    if asset is None:
+        # A release shows up some minutes before its files have been built
+        return UpdateResult("preparing", f"Version {tag} is being prepared. Try again in a few minutes.", tag, url)
+    source, digest = str(asset.get("browser_download_url", "")), str(asset.get("digest") or "")
+    size = asset.get("size")
+    if (source.lower().startswith(f"https://github.com/{repository}/releases/download/".lower())
+            and re.fullmatch(r"sha256:[0-9a-f]{64}", digest) and isinstance(size, int) and size > 0):
+        return UpdateResult("newer", message, tag, url, source, size, digest[7:])
+    return UpdateResult("newer", message, tag, url)

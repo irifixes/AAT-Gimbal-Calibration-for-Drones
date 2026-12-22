@@ -3,14 +3,18 @@
 """Background threads. Results come back to the GUI thread as signals."""
 from __future__ import annotations
 
+import tempfile
 import threading
 import traceback
+from pathlib import Path
 from typing import Callable
 
 from PySide6.QtCore import QObject, QThread, Signal
 
 from ..core.calibration import CalibrationEngine, Step
+from ..core import updater
 from ..core.errors import CalibrationError, Cancelled
+from ..core.updates import UpdateResult
 
 
 class CalibrationWorker(QThread):
@@ -36,6 +40,36 @@ class CalibrationWorker(QThread):
         except Exception as exc:
             traceback.print_exc()
             self.failed.emit("UNEXPECTED", f"{type(exc).__name__}: {exc}")
+
+
+class UpdateWorker(QThread):
+    """Downloads an update and puts it in place of the running app."""
+    progress = Signal(int, int)
+    installing = Signal()
+    installed = Signal()
+    failed = Signal(str)  # empty when the user cancelled
+
+    def __init__(self, update: UpdateResult, app: Path, parent: QObject | None = None) -> None:
+        super().__init__(parent)
+        self.cancel = threading.Event()
+        self._update, self._app = update, app
+
+    def run(self) -> None:
+        update = self._update
+        try:
+            with tempfile.TemporaryDirectory(prefix="aat-update-") as folder:
+                package = Path(folder) / update.asset_url.rsplit("/", 1)[-1]
+                updater.download(update.asset_url, update.asset_size, update.asset_sha256, package,
+                                 self.progress.emit, self.cancel)
+                self.installing.emit()
+                updater.install(package, self._app)
+            self.installed.emit()
+        except Cancelled:
+            self.failed.emit("")
+        except updater.UpdateError as exc:
+            self.failed.emit(str(exc))
+        except Exception as exc:
+            self.failed.emit(f"The update failed. ({type(exc).__name__}: {exc})")
 
 
 class Task(QObject):

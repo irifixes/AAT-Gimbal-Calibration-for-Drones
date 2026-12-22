@@ -27,4 +27,17 @@ for attempt in 1 2 3; do
   sleep 5
 done
 rm -rf "$STAGE"
+
+# Let a copy of the app update itself from the .dmg, then test what it installed
+TRY="$(mktemp -d)"
+COPY="$TRY/AAT Gimbal Calibration.app"
+ditto "$APP" "$COPY"
+touch "$COPY/Contents/Resources/old-copy"
+"$COPY/Contents/MacOS/AAT Gimbal Calibration" --self-test-update "$PWD/dist/$DMG.dmg" "$TRY/report.json" || true
+for _ in $(seq 60); do [ -s "$TRY/report.json" ] && break; sleep 2; done
+cat "$TRY/report.json"
+if grep -q FAILED "$TRY/report.json" || [ -e "$COPY/Contents/Resources/old-copy" ]; then
+  echo "The app could not update itself"; exit 1
+fi
+rm -rf "$TRY"
 echo "Built dist/$DMG.dmg"

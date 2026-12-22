@@ -3,15 +3,20 @@
 """The guided, step-by-step dialogs."""
 from __future__ import annotations
 
-from PySide6.QtCore import QTimer, Signal
-from PySide6.QtWidgets import QDialog, QHBoxLayout, QPushButton, QVBoxLayout, QWidget
+from pathlib import Path
+
+from PySide6.QtCore import QTimer, QUrl, Signal
+from PySide6.QtGui import QDesktopServices
+from PySide6.QtWidgets import QDialog, QHBoxLayout, QProgressBar, QPushButton, QVBoxLayout, QWidget
 
 from ..core.calibration import Outcome, Step, plan_for, steps_for
 from ..core.diagnostics import ISSUES
 from ..core.identify import Identity
 from ..core.models import DroneModel, Method
+from ..core.updates import UpdateResult
 from .theme import STATUS
 from .widgets import Card, ModelPicker, label
+from .workers import UpdateWorker
 
 STEP_TITLES = {Step.JOINT_COARSE: "Step 1: Joint Coarse", Step.LINEAR_HALL: "Step 2: Linear Hall"}
 STEP_SHORT = {
@@ -242,3 +247,89 @@ class DoneDialog(_Dialog):
         close.setObjectName("primary")
         close.clicked.connect(self.accept)
         self.buttons(close)
+
+
+class UpdateDialog(_Dialog):
+    """Offers a new version, installs it and asks for a restart."""
+    restart = Signal()
+
+    def __init__(self, parent: QWidget, update: UpdateResult, app: Path | None, obstacle: str) -> None:
+        super().__init__(parent, "Update available")
+        self._update, self._app, self._worker = update, app, None
+        self.head = _headline(f"Version {update.version.lstrip('v')} is available", "ok")
+        self.body.addWidget(self.head)
+        self.automatic = bool(update.asset_url) and not obstacle
+        self.text = label(
+            f"{update.message} The app downloads it, installs it and opens again. It takes about a minute."
+            if self.automatic else f"{update.message} {obstacle}".strip(), wrap=True)
+        self.body.addWidget(self.text)
+        self.bar = QProgressBar()
+        self.bar.setTextVisible(False)
+        self.bar.hide()
+        self.body.addWidget(self.bar)
+        self.page = QPushButton("Open Download Page")
+        self.page.clicked.connect(lambda: QDesktopServices.openUrl(QUrl(update.url)))
+        self.page.setVisible(not self.automatic)
+        self.later = QPushButton("Later")
+        self.later.clicked.connect(self.reject)
+        self.go = QPushButton("Update Now")
+        self.go.setObjectName("primary")
+        self.go.clicked.connect(self._begin)
+        self.go.setVisible(self.automatic)
+        self.buttons(self.page, self.later, self.go)
+
+    def _begin(self) -> None:
+        self.head.setText("Downloading the update")
+        self.text.setText("Keep the app open.")
+        self.go.hide()
+        self.page.hide()
+        self.later.setText("Cancel")
+        self.bar.setRange(0, 1000)
+        self.bar.setValue(0)
+        self.bar.show()
+        self._worker = UpdateWorker(self._update, self._app, self)
+        self._worker.progress.connect(self._progress)
+        self._worker.installing.connect(self._installing)
+        self._worker.installed.connect(self._installed)
+        self._worker.failed.connect(self._failed)
+        self._worker.start()
+
+    def _progress(self, done: int, total: int) -> None:
+        self.bar.setValue(int(1000 * done / total))
+        self.text.setText(f"{done / 1e6:.0f} of {total / 1e6:.0f} MB")
+
+    def _installing(self) -> None:
+        self.head.setText("Installing")
+        self.text.setText("Almost done. The app opens again by itself.")
+        self.bar.setRange(0, 0)
+        self.later.setEnabled(False)
+
+    def _installed(self) -> None:
+        self._worker.wait()
+        self._worker = None
+        self.restart.emit()
+
+    def _failed(self, message: str) -> None:
+        self._worker.wait()
+        self._worker = None
+        if not message:
+            super().reject()
+            return
+        self.head.setText("The update was not installed")
+        self.head.setStyleSheet(f"color: {STATUS['error'][0]};")
+        self.text.setText(f"{message} Your current version still works.")
+        self.bar.hide()
+        self.page.show()
+        self.go.setText("Try Again")
+        self.go.show()
+        self.later.setText("Later")
+        self.later.setEnabled(True)
+        QTimer.singleShot(0, self, self.fit)
+
+    def reject(self) -> None:
+        """Later, Esc or the close button: cancels a download, but never an installation."""
+        if self._worker is None:
+            super().reject()
+        elif self.later.isEnabled():
+            self._worker.cancel.set()
+            self.later.setEnabled(False)

@@ -125,7 +125,27 @@ def self_test(report: str | None) -> int:
     return int(any(result.startswith("FAILED") for result in checks.values()))
 
 
+def self_test_update(package: str, report: str) -> int:
+    """Install ``package`` over this copy, as the update button does, and let
+    the new copy write its self-test to ``report``. Used by the build scripts."""
+    from .core import updater
+    app = updater.installed_app()
+    problem = updater.obstacle(app)
+    if problem:
+        Path(report).write_text(f"FAILED {problem}", encoding="utf-8")
+        return 1
+    try:
+        updater.install(Path(package), app)
+        updater.relaunch(app, "--self-test", report)
+    except updater.UpdateError as exc:
+        Path(report).write_text(f"FAILED {exc}", encoding="utf-8")
+        return 1
+    return 0
+
+
 def main() -> int:
+    if "--self-test-update" in sys.argv:
+        return self_test_update(*sys.argv[sys.argv.index("--self-test-update") + 1:][:2])
     if "--self-test" in sys.argv:
         rest = sys.argv[sys.argv.index("--self-test") + 1:]
         return self_test(rest[0] if rest else None)

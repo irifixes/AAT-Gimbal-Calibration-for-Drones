@@ -152,7 +152,8 @@ def test_lookup_finds_nothing_in_ordinary_text():
 @pytest.mark.parametrize("tag,status", [("v1.0.0", "current"), ("v1.0.1", "newer"), ("v1.10", "newer"),
                                         ("v0.9.9", "current"), ("nightly", "error")])
 def test_update_versions(tag, status):
-    result = updates.check_for_update("1.0.0", "aat/app", lambda url: {"tag_name": tag, "html_url": "https://evil.example/"})
+    result = updates.check_for_update("1.0.0", "aat/app", lambda url: {"tag_name": tag, "html_url": "https://evil.example/"},
+                                      wanted="")
     assert result.status == status
     if status == "newer":
         assert result.url == "https://github.com/aat/app/releases/latest"

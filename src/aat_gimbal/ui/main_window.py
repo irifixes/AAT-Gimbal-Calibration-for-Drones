@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import platform
 import sys
+import threading
 import time
 from datetime import datetime
 from pathlib import Path
@@ -17,7 +18,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout, QWidget)
 
 from .. import version
-from ..core import ports, updates
+from ..core import ports, updater, updates
 from ..core.identify import Identity, identify
 from ..core.calibration import (
     PAUSE_BETWEEN_STEPS, STARTUP_SETTLE, CalibrationEngine, Event, Outcome, Step, plan_for, steps_for)
@@ -25,7 +26,7 @@ from ..core.diagnostics import DJI_ASSISTANT_URL, ISSUES, lookup
 from ..core.models import DroneModel, Method
 from ..core.simulator import SCENARIOS, SimulatedTransport, simulated_boot_wait
 from ..core.transport import BulkTransport, SerialTransport, find_dji_usb_devices
-from .dialogs import STEP_SHORT, ConnectDialog, DoneDialog, NextStepDialog
+from .dialogs import STEP_SHORT, ConnectDialog, DoneDialog, NextStepDialog, UpdateDialog
 from .guide import GUIDE_HTML
 from .theme import LOG_COLOURS, MONO, STATUS, border
 from .widgets import Badge, Card, IssueCard, ModelPicker, label
@@ -100,6 +101,7 @@ class MainWindow(QMainWindow):
         self._scan_task.start()
         self._timer.start()
         self._startup_update_task.start()
+        threading.Thread(target=updater.remove_old, args=(updater.installed_app(), 10), daemon=True).start()
 
     # -- layout ------------------------------------------------------------
 
@@ -899,15 +901,17 @@ class MainWindow(QMainWindow):
             f"color: {STATUS['ok'][0]}; border-color: {STATUS['ok'][0]}; font-weight: 600;")
         # Never in the way of a drone: the button stays lit instead
         if self._dialog is None and self._worker is None:
-            box = QMessageBox(self)
-            box.setIcon(QMessageBox.Icon.Information)
-            box.setWindowTitle("Update available")
-            box.setText(result.message)
-            box.setInformativeText("Download the new version, then close this one and open the new one.")
-            get = box.addButton("Open Download Page", QMessageBox.ButtonRole.AcceptRole)
-            get.clicked.connect(lambda: QDesktopServices.openUrl(QUrl(result.url)))
-            box.addButton("Later", QMessageBox.ButtonRole.RejectRole)
-            self._show(box)
+            self._offer_update(result)
+
+    def _offer_update(self, result: updates.UpdateResult) -> None:
+        app = updater.installed_app()
+        dialog = UpdateDialog(self, result, app, updater.obstacle(app))
+        dialog.restart.connect(lambda: self._restart(app))
+        self._show(dialog)
+
+    def _restart(self, app: Path) -> None:
+        updater.relaunch(app)
+        QApplication.quit()
 
     def _check_updates(self) -> None:
         self.update_button.setEnabled(False)
@@ -919,16 +923,16 @@ class MainWindow(QMainWindow):
         self.update_button.setText("Check for Updates")
         if result is None:
             result = updates.UpdateResult("error", "The update check failed.")
+        if self._dialog is not None or self._worker is not None:
+            return  # a drone or a calibration comes first
+        if result.status == "newer":
+            self._offer_update(result)
+            return
         box = QMessageBox(self)
         box.setWindowTitle("Check for Updates")
         box.setText(result.message)
-        open_page = None
-        if result.status == "newer":
-            open_page = box.addButton("Open Download Page", QMessageBox.ButtonRole.AcceptRole)
         box.addButton(QMessageBox.StandardButton.Close)
-        box.exec()
-        if open_page is not None and box.clickedButton() is open_page:
-            QDesktopServices.openUrl(QUrl(result.url))
+        self._show(box)
 
     def closeEvent(self, event) -> None:
         if self._worker is not None:

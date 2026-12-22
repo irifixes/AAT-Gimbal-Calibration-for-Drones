@@ -256,12 +256,13 @@ NEWER = main_window.updates.UpdateResult("newer", "Version v1.1.0 is available. 
 
 def test_new_release_pops_up_at_start(window):
     window._announce_update(NEWER)
-    assert window._dialog is not None and "v1.1.0" in window._dialog.text()
+    assert isinstance(window._dialog, main_window.UpdateDialog)
+    assert not window._dialog.automatic  # this is not an installed copy
     assert "v1.1.0" in window.update_button.text()
     window._dialog.reject()
 
 
-@pytest.mark.parametrize("status", ["current", "none", "error"])
+@pytest.mark.parametrize("status", ["current", "preparing", "none", "error"])
 def test_other_update_results_stay_silent_at_start(window, status):
     window._announce_update(main_window.updates.UpdateResult(status, "text"))
     window._announce_update(None)
@@ -275,3 +276,42 @@ def test_update_does_not_interrupt_a_connected_drone(app, window):
     window._announce_update(NEWER)
     assert window._dialog is dialog and "v1.1.0" in window.update_button.text()
     dialog.reject()
+
+
+@pytest.fixture
+def installed(window, monkeypatch, tmp_path):
+    """Pretend to be an installed copy with an update that can be fetched."""
+    import hashlib
+    import io
+    from aat_gimbal.core import updater
+    copy = tmp_path / "App.exe"
+    copy.write_bytes(b"old")
+    monkeypatch.setattr(updater, "installed_app", lambda: copy)
+    window.restarted = []
+    monkeypatch.setattr(updater, "relaunch", window.restarted.append)
+    monkeypatch.setattr(main_window.QApplication, "quit", lambda: None)
+    window.served = b"new"
+    monkeypatch.setattr(updater, "_open", lambda url: io.BytesIO(window.served))
+    monkeypatch.setattr(updater.download, "__defaults__", (lambda url: io.BytesIO(window.served),))
+    window.copy = copy
+    window._announce_update(main_window.updates.UpdateResult(
+        "newer", "Version v1.1.0 is available.", "v1.1.0", "https://github.com/a/b", "https://x/App.exe", 3,
+        hashlib.sha256(b"new").hexdigest()))
+    return window
+
+
+def test_update_now_installs_and_restarts(app, installed):
+    assert installed._dialog.automatic
+    installed._dialog.go.click()
+    pump(app, lambda: installed.restarted)
+    assert installed.copy.read_bytes() == b"new"
+    installed._dialog.reject()
+
+
+def test_bad_update_leaves_the_app_alone(app, installed):
+    installed.served = b"bad"
+    installed._dialog.go.click()
+    pump(app, lambda: installed._dialog.go.text() == "Try Again")
+    assert installed.copy.read_bytes() == b"old" and not installed.restarted
+    installed._dialog.reject()
+    assert installed._dialog is None

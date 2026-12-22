@@ -149,7 +149,8 @@ git push origin v1.1.0
 
 The repository must stay public for the update check to work.
 
-Every installed copy checks for a newer release when it starts, and offers the download.
+Every installed copy checks for a newer release when it starts. **Update Now** downloads it, checks it against the
+SHA-256 that GitHub publishes, installs it and opens the app again. Versions before 1.2.0 only link to the download page.
 
 GitHub Actions tests and builds the Windows and Mac apps, then publishes them on the Releases page. It takes the
 version from the tag and tells the app which repository to check for updates. To build without releasing, open

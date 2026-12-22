@@ -23,4 +23,18 @@ $Report = Join-Path (Get-Location) "build\self-test.json"
 $Test = Start-Process "dist\AAT-Gimbal-Calibration-Windows.exe" -ArgumentList "--self-test", "`"$Report`"" -Wait -PassThru
 if (Test-Path $Report) { Get-Content $Report }
 if ($Test.ExitCode -ne 0) { throw "The built app failed its self-test (code $($Test.ExitCode))" }
+
+# Let a copy of the app update itself, then test what it installed
+$Try = Join-Path ([IO.Path]::GetTempPath()) "aat update $PID"
+New-Item -ItemType Directory $Try | Out-Null
+$Copy = Join-Path $Try "App.exe"
+Copy-Item "dist\AAT-Gimbal-Calibration-Windows.exe" $Copy
+$Package = Join-Path (Get-Location) "dist\AAT-Gimbal-Calibration-Windows.exe"
+$Report = Join-Path $Try "report.json"
+Start-Process $Copy -ArgumentList "--self-test-update", "`"$Package`"", "`"$Report`"" -Wait
+for ($i = 0; $i -lt 60 -and -not (Test-Path $Report); $i++) { Start-Sleep 2 }
+Start-Sleep 1
+$Result = Get-Content $Report -Raw
+$Result
+if ($Result -match "FAILED" -or -not (Test-Path "$Copy.old")) { throw "The app could not update itself" }
 Write-Host "Built dist\AAT-Gimbal-Calibration-Windows.exe"
