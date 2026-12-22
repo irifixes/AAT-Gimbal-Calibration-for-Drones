@@ -4,12 +4,12 @@ import threading
 
 import pytest
 
-from aat_gimbal.core import duml
-from aat_gimbal.core.calibration import CalibrationEngine, Outcome, Step, steps_for
-from aat_gimbal.core.duml import Packet
-from aat_gimbal.core.errors import CalibrationError, Cancelled
-from aat_gimbal.core.models import BY_CODE, MODELS, Method
-from aat_gimbal.core.simulator import SimulatedTransport
+from aat_gimbal_engine import duml
+from aat_gimbal_engine.calibration import CalibrationEngine, Outcome, Step, steps_for
+from aat_gimbal_engine.duml import Packet
+from aat_gimbal_engine.errors import CalibrationError, Cancelled
+from aat_gimbal_engine.models import BY_CODE, MODELS, Method
+from aat_gimbal_engine.simulator import SimulatedTransport
 
 BOTH = (Step.JOINT_COARSE, Step.LINEAR_HALL)
 

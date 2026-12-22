@@ -29,7 +29,7 @@ _REPORTED_AS = {"WM161": "WM160"}
 class Identity:
     model: DroneModel | None = None
     reported: str = ""      # for example "WM163"; empty if the drone did not say
-    error: str = ""         # an entry in diagnostics.ISSUES
+    error: str = ""         # a CalibrationError code
 
 
 def product_code(payload: bytes) -> str:

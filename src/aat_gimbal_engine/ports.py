@@ -1,11 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 AAT All About Tech
-"""Finding the drone: serial ports, boot detection and Windows driver checks."""
+"""Finding the drone: serial ports and boot detection."""
 from __future__ import annotations
 
-import json
-import subprocess
-import sys
 from dataclasses import dataclass
 from typing import Callable
 
@@ -77,44 +74,3 @@ class BootWaiter:
         self.port = found.device
         engine.log(f"Found {found.label}.", "ok")
         return waited
-
-
-# Only names and driver states are read; nothing on the PC is changed.
-_PNP_QUERY = (
-    "Get-CimInstance Win32_PnPEntity | Where-Object { $_.DeviceID -like '*VID_2CA3*' } | "
-    "Select-Object Name, DeviceID, ConfigManagerErrorCode | ConvertTo-Json -Compress")
-
-
-def parse_pnp(text: str) -> bool:
-    """Whether a DJI device in PowerShell's answer has no working driver."""
-    if not text.strip():
-        return False
-    data = json.loads(text)
-    return any((item.get("ConfigManagerErrorCode") or 0) != 0
-               for item in (data if isinstance(data, list) else [data]))
-
-
-def driver_missing() -> bool:
-    """Windows only: a DJI device is plugged in but its driver is missing."""
-    if sys.platform != "win32":
-        return False
-    try:
-        result = subprocess.run(
-            ["powershell", "-NoProfile", "-NonInteractive", "-Command", _PNP_QUERY],
-            capture_output=True, text=True, timeout=15, creationflags=subprocess.CREATE_NO_WINDOW)
-        return parse_pnp(result.stdout)
-    except (OSError, subprocess.SubprocessError, ValueError):
-        return False
-
-
-def assistant_running(names: Callable[[], list[str]] | None = None) -> bool:
-    """Whether DJI Assistant 2, which locks the serial port, is running."""
-    if names is None:
-        def names() -> list[str]:
-            import psutil
-            return [p.info["name"] or "" for p in psutil.process_iter(["name"])]
-    for name in names():
-        flat = "".join(ch for ch in name.lower() if ch.isalnum())
-        if "djiassistant" in flat or "assistantdji" in flat:
-            return True
-    return False

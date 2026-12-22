@@ -1,10 +1,10 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 import pytest
 
-from aat_gimbal.core.errors import CalibrationError
-from aat_gimbal.core.identify import identify
-from aat_gimbal.core.models import BY_CODE
-from aat_gimbal.core.simulator import MINI3_VERSION, SimulatedTransport
+from aat_gimbal_engine.errors import CalibrationError
+from aat_gimbal_engine.identify import identify
+from aat_gimbal_engine.models import BY_CODE
+from aat_gimbal_engine.simulator import MINI3_VERSION, SimulatedTransport
 from test_calibration import FakeClock
 
 

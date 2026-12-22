@@ -2,8 +2,8 @@
 """Frames marked "captured" come from real hardware, via dji-firmware-tools."""
 import pytest
 
-from aat_gimbal.core import duml
-from aat_gimbal.core.duml import Packet, PacketParser
+from aat_gimbal_engine import duml
+from aat_gimbal_engine.duml import Packet, PacketParser
 
 CAPTURED = [
     "55 0f 04 a2 04 0a 71 92 00 04 08 01 11 2c 70",  # Spark

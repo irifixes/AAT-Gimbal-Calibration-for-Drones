@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 AAT All About Tech
-"""Errors carry a code that matches an entry in ``diagnostics.ISSUES``."""
+"""Errors carry a code, so that a front end can explain them."""
 
 
 class CalibrationError(Exception):
