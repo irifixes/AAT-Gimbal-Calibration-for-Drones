@@ -32,7 +32,9 @@ def create_app(argv: list[str]):
         palette.setColor(key, QColor(colour))
     app.setPalette(palette)
     app.setStyleSheet(theme.STYLE.replace("@ASSETS@", asset("").as_posix().rstrip("/")))
-    app.setWindowIcon(QIcon(str(asset("icon.png"))))
+    icon = QIcon(str(asset("icon.png")))
+    icon.addFile(str(asset("icon-small.png")))
+    app.setWindowIcon(icon)
     return app
 
 

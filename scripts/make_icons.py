@@ -1,53 +1,47 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Draws the app icon and the small interface glyphs in assets/.
+"""Builds the app icons from assets/icon-artwork.png, and the small glyphs.
 
-Needs PySide6 and Pillow. Run it only when the design changes.
+Up to 48 pixels the lettering in the artwork cannot be read, so those sizes
+show a close-up of its gimbal instead. Needs PySide6 and Pillow.
 """
-import io
 import os
 from pathlib import Path
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PIL import Image
-from PySide6.QtCore import QBuffer, QPointF, QRectF, Qt
+from PIL import Image, ImageDraw, ImageEnhance
+from PySide6.QtCore import QPointF, Qt
 from PySide6.QtGui import QColor, QGuiApplication, QImage, QPainter, QPen
 
-SIZE = 1024
 ASSETS = Path(__file__).resolve().parents[1] / "assets"
+CLOSE_UP = (396, 388, 852, 844)  # the gimbal, in artwork pixels
+SMALL = 48
 
 
-def draw() -> Image.Image:
-    image = QImage(SIZE, SIZE, QImage.Format.Format_ARGB32)
-    image.fill(Qt.GlobalColor.transparent)
-    p = QPainter(image)
-    p.setRenderHint(QPainter.RenderHint.Antialiasing)
-    p.setPen(Qt.PenStyle.NoPen)
-    p.setBrush(QColor("#18222e"))
-    p.drawRoundedRect(QRectF(72, 72, 880, 880), 200, 200)
-    centre = QPointF(512, 548)
-    # Yoke: mount post and the arm around the camera
-    light = QPen(QColor("#e8edf1"), 58, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap)
-    p.setPen(light)
-    p.setBrush(Qt.BrushStyle.NoBrush)
-    p.drawLine(QPointF(512, 186), QPointF(512, 262))
-    p.drawArc(QRectF(226, 262, 572, 572), 0, 180 * 16)
-    # Camera
-    p.setPen(Qt.PenStyle.NoPen)
-    p.setBrush(QColor("#3d7eff"))
-    p.drawEllipse(centre, 196, 196)
-    p.setBrush(QColor("#0c1013"))
-    p.drawEllipse(centre, 116, 116)
-    p.setBrush(QColor("#86b7ff"))
-    p.drawEllipse(QPointF(472, 508), 32, 32)
-    # Level marks below it
-    p.setPen(QPen(QColor("#5fd693"), 40, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
-    p.drawLine(QPointF(352, 840), QPointF(672, 840))
-    p.end()
-    buffer = QBuffer()
-    buffer.open(QBuffer.OpenModeFlag.WriteOnly)
-    image.save(buffer, "PNG")
-    return Image.open(io.BytesIO(bytes(buffer.data())))
+def close_up(art: Image.Image) -> Image.Image:
+    side = 1024
+    picture = art.convert("RGB").crop(CLOSE_UP).resize((side, side), Image.LANCZOS)
+    picture = ImageEnhance.Brightness(picture).enhance(1.35)
+    box, radius = (24, 24, side - 24, side - 24), 220
+    mask = Image.new("L", (side, side), 0)
+    ImageDraw.Draw(mask).rounded_rectangle(box, radius, fill=255)
+    icon = Image.new("RGBA", (side, side), (0, 0, 0, 0))
+    icon.paste(picture, (0, 0), mask)
+    ImageDraw.Draw(icon).rounded_rectangle(box, radius, outline=(20, 160, 255, 255), width=54)
+    return icon
+
+
+def padded(art: Image.Image, share: float) -> Image.Image:
+    """Mac icons leave a margin, so that they match their neighbors."""
+    side = round(art.width / share)
+    icon = Image.new("RGBA", (side, side), (0, 0, 0, 0))
+    icon.paste(art, ((side - art.width) // 2,) * 2)
+    return icon
+
+
+def sizes(large: Image.Image, small: Image.Image, wanted: tuple[int, ...],
+          up_to: int = SMALL) -> list[Image.Image]:
+    return [(small if s <= up_to else large).resize((s, s), Image.LANCZOS) for s in wanted]
 
 
 def glyph(name: str, points: list[tuple[int, int]], colour: str) -> None:
@@ -64,9 +58,14 @@ def glyph(name: str, points: list[tuple[int, int]], colour: str) -> None:
 
 if __name__ == "__main__":
     app = QGuiApplication([])
-    icon = draw()
     glyph("check.png", [(12, 25), (21, 34), (37, 15)], "#ffffff")
     glyph("chevron.png", [(9, 17), (24, 32), (39, 17)], "#9aa7b3")
-    icon.resize((512, 512), Image.LANCZOS).save(ASSETS / "icon.png")
-    icon.save(ASSETS / "icon.ico", sizes=[(s, s) for s in (16, 24, 32, 48, 64, 128, 256)])
-    icon.save(ASSETS / "icon.icns")
+    art = Image.open(ASSETS / "icon-artwork.png").convert("RGBA")
+    small = close_up(art)
+    art.resize((512, 512), Image.LANCZOS).save(ASSETS / "icon.png")
+    small.resize((SMALL, SMALL), Image.LANCZOS).save(ASSETS / "icon-small.png")
+    windows = sizes(art, small, (256, 128, 64, 48, 32, 24, 16))
+    windows[0].save(ASSETS / "icon.ico", sizes=[i.size for i in windows], append_images=windows[1:])
+    mac = sizes(padded(art, 0.9), padded(small, 0.9), (1024, 512, 256, 128, 64, 32, 16),
+                up_to=64)  # on a Mac's screen, 64 pixels are shown 32 points wide
+    mac[0].save(ASSETS / "icon.icns", append_images=mac[1:])

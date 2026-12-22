@@ -15,7 +15,7 @@ _datas, _binaries, _hidden = collect_all("libusb_package")
 ANALYSIS = dict(
     pathex=[str(ROOT / "src")],
     binaries=_binaries,
-    datas=_datas + [(str(ROOT / "assets" / name), "assets") for name in ("icon.png", "check.png", "chevron.png")]
+    datas=_datas + [(str(ROOT / "assets" / name), "assets") for name in ("icon.png", "icon-small.png", "check.png", "chevron.png")]
     + [(str(ROOT / name), ".") for name in ("LICENSE", "THIRD_PARTY_NOTICES.md")]
     + [(str(ROOT / "assets" / "splash"), "assets/splash")],
     hiddenimports=_hidden + ["usb.backend.libusb0", "usb.backend.libusb1", "serial.tools.list_ports"],
